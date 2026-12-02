@@ -2,5 +2,6 @@
 
 from .model import MOVE, SHOT, ExpectedThreat
 from .synthetic import generate_events
+from .xg import ExpectedGoals
 
-__all__ = ["ExpectedThreat", "generate_events", "MOVE", "SHOT"]
+__all__ = ["ExpectedThreat", "ExpectedGoals", "generate_events", "MOVE", "SHOT"]

@@ -12,6 +12,9 @@ Wyscout details that matter here:
   acting team's point of view, attacking towards ``x = 100``.
 * A pass is complete when it carries tag 1801 ("accurate").
 * Shots carry tag 101 when scored.
+* Shots tagged 403 are headers (or other body parts).
+* The per-match files have no line-ups, so minutes played are estimated
+  from each player's first and last event (see ``estimate_minutes``).
 * There are no carries. The nearest thing is "Acceleration" (a player
   running with the ball), which we count as a move. With fewer recorded
   actions per possession, the ball reaches the box in fewer steps, so a
@@ -58,8 +61,11 @@ PRESETS = {
 
 ACCURATE, NOT_ACCURATE, GOAL = 1801, 1802, 101
 SET_PIECE_SHOTS = {"Free kick shot", "Penalty"}
-COLUMNS = ("type", "x", "y", "end_x", "end_y", "success", "goal",
-           "player", "team", "match_id")
+HEAD_OR_BODY = 403
+COLUMNS = ("type", "x", "y", "end_x", "end_y", "success", "goal", "player", "team",
+           "match_id", "header", "provider_xg", "minutes_played")
+CACHE_VERSION = 3
+PERIOD_START = {"1H": 0.0, "2H": 45.0, "E1": 90.0, "E2": 105.0}
 _UESC = re.compile(r"\\u([0-9a-fA-F]{4})")
 
 
@@ -113,7 +119,7 @@ def convert(
 ) -> dict[str, np.ndarray]:
     """Turn one raw Wyscout match into xT model columns."""
     sx, sy = pitch_length / 100.0, pitch_width / 100.0
-    teams = {str(k): _fix((v or {}).get("name")) for k, v in (match.get("teams") or {}).items()}
+    teams = {str(k): " ".join(_fix((v or {}).get("name") or "").split()) or None for k, v in (match.get("teams") or {}).items()}
     players = {}
     for plist in (match.get("players") or {}).values():
         for p in plist or []:
@@ -121,11 +127,14 @@ def convert(
                 continue
             info = p.get("player") or {}
             name = " ".join(x for x in (info.get("firstName"), info.get("lastName")) if x)
-            players[p.get("playerId")] = _fix(name) or None
-    cols = {k: [] for k in COLUMNS}
+            players[p.get("playerId")] = " ".join(_fix(name).split()) or None
+    cols = {k: [] for k in COLUMNS if k != "minutes_played"}
+    pids = []
 
-    def add(ev, kind, end, success, goal):
+    def add(ev, kind, end, success, goal, header=np.nan):
         start = ev["positions"][0]
+        cols["header"].append(header)
+        cols["provider_xg"].append(np.nan)
         cols["type"].append(kind)
         cols["x"].append(start["x"] * sx)
         cols["y"].append(start["y"] * sy)
@@ -134,6 +143,7 @@ def convert(
         cols["success"].append(success)
         cols["goal"].append(goal)
         cols["player"].append(players.get(ev.get("playerId")))
+        pids.append(ev.get("playerId"))
         cols["team"].append(teams.get(str(ev.get("teamId"))))
         cols["match_id"].append(ev.get("matchId"))
 
@@ -150,17 +160,45 @@ def convert(
         elif sub == "Acceleration" and end:
             add(ev, "move", end, float(NOT_ACCURATE not in tags), np.nan)
         elif name == "Shot":
-            add(ev, "shot", None, np.nan, float(GOAL in tags))
+            add(ev, "shot", None, np.nan, float(GOAL in tags), float(HEAD_OR_BODY in tags))
         elif name == "Free Kick" and not open_play_only:
             if sub in SET_PIECE_SHOTS:
-                add(ev, "shot", None, np.nan, float(GOAL in tags))
+                add(ev, "shot", None, np.nan, float(GOAL in tags), float(HEAD_OR_BODY in tags))
             elif end:
                 add(ev, "move", end, float(ACCURATE in tags), np.nan)
 
+    mins = estimate_minutes(match["events"])
+    cols["minutes_played"] = [mins.get(pid, np.nan) for pid in pids]
     return {
         k: np.asarray(v, dtype=object if k in ("type", "player", "team") else float)
         for k, v in cols.items()
     }
+
+
+def estimate_minutes(events: list[dict]) -> dict[int, float]:
+    """Minutes on the pitch per player id, estimated from first and last touch.
+
+    The public dataset has no line-ups or substitutions per match, so a
+    player whose first event comes in the first 15 minutes is taken to have
+    started, and one whose last event is in the final 10 to have finished.
+    """
+    t = {}
+    for ev in events:
+        pid = ev.get("playerId")
+        if not pid or ev.get("matchPeriod") not in PERIOD_START:
+            continue
+        m = PERIOD_START[ev["matchPeriod"]] + ev.get("eventSec", 0) / 60
+        lo, hi = t.get(pid, (m, m))
+        t[pid] = (min(lo, m), max(hi, m))
+    if not t:
+        return {}
+    end = max(max(hi for _, hi in t.values()), 90.0)
+    out = {}
+    for pid, (lo, hi) in t.items():
+        start = 0.0 if lo < 15 else lo
+        stop = end if hi > end - 10 else hi
+        out[pid] = max(stop - start, 1.0)
+    return out
 
 
 def _concat(parts):
@@ -183,7 +221,7 @@ def load_competition(
     cache = None
     if cache_dir:
         tag = "open" if open_play_only else "all"
-        cache = os.path.join(cache_dir, "wyscout", f"{key}-{tag}.npz")
+        cache = os.path.join(cache_dir, "wyscout", f"{key}-{tag}-v{CACHE_VERSION}.npz")
         if os.path.exists(cache):
             with np.load(cache, allow_pickle=True) as z:
                 return {k: z[k] for k in COLUMNS}

@@ -96,6 +96,7 @@ class ExpectedThreat:
         method: str = "solve",
         max_iter: int = 200,
         tol: float = 1e-8,
+        goal_column: str = "goal",
     ) -> "ExpectedThreat":
         """Estimate the model from event data.
 
@@ -107,6 +108,10 @@ class ExpectedThreat:
         * ``end_x``, ``end_y`` - end location (only used for moves)
         * ``success``   - for moves: was possession retained at the end location
         * ``goal``      - for shots: was it scored
+
+        ``goal_column`` picks the column used for the scoring chance ``g``.
+        Pass ``"xg"`` to use an expected-goals model's value for each shot
+        instead of whether it went in: far less noisy in zones with few shots.
 
         ``method`` is ``"solve"`` (exact linear solve) or ``"iterate"``
         (Singh's value iteration, which also records ``self.heatmaps``,
@@ -129,9 +134,8 @@ class ExpectedThreat:
         moves = np.bincount(start[is_move], minlength=n).astype(float)
         actions = shots + moves
 
-        goal = np.asarray(events["goal"], dtype=float)[is_shot]
-        goal = np.nan_to_num(goal).astype(bool)
-        goals = np.bincount(start[is_shot][goal], minlength=n).astype(float)
+        goal = np.nan_to_num(np.asarray(events[goal_column], dtype=float)[is_shot])
+        goals = np.bincount(start[is_shot], weights=goal, minlength=n).astype(float)
 
         with np.errstate(invalid="ignore", divide="ignore"):
             s = np.where(actions > 0, shots / actions, 0.0)

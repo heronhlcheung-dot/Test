@@ -55,3 +55,27 @@ def test_convert_keeps_player_and_team():
            "player": {"name": "A"}, "team": {"name": "T"}}]
     out = convert(ev, match_id=7)
     assert out["player"][0] == "A" and out["team"][0] == "T" and out["match_id"][0] == 7
+
+
+def test_player_minutes_from_lineups_subs_and_cards():
+    from xt.statsbomb import player_minutes
+    ev = [
+        {"type": {"name": "Starting XI"}, "minute": 0, "second": 0,
+         "tactics": {"lineup": [{"player": {"name": "A"}}, {"player": {"name": "B"}},
+                                {"player": {"name": "C"}}]}},
+        {"type": {"name": "Substitution"}, "minute": 60, "second": 0,
+         "player": {"name": "A"}, "substitution": {"replacement": {"name": "D"}}},
+        {"type": {"name": "Foul Committed"}, "minute": 30, "second": 0,
+         "player": {"name": "C"}, "foul_committed": {"card": {"name": "Red Card"}}},
+        {"type": {"name": "Pass"}, "minute": 94, "second": 30},
+    ]
+    m = player_minutes(ev)
+    assert m == {"A": 60.0, "B": 94.5, "C": 30.0, "D": 34.5}
+
+
+def test_convert_header_and_provider_xg():
+    ev = [{"type": {"name": "Shot"}, "location": [110, 40], "player": {"name": "A"},
+           "shot": {"outcome": {"name": "Goal"}, "body_part": {"name": "Head"},
+                    "statsbomb_xg": 0.31, "type": {"name": "Open Play"}}}]
+    out = convert(ev)
+    assert out["header"][0] == 1.0 and out["provider_xg"][0] == 0.31

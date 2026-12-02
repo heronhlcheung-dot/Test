@@ -41,3 +41,26 @@ def test_convert_with_set_pieces():
     ev = convert(MATCH, open_play_only=False)
     assert (ev["type"] == "shot").sum() == 2
     assert (ev["type"] == "move").sum() == 4
+
+
+def test_estimate_minutes():
+    from xt.wyscout import estimate_minutes
+    ev = [
+        {"playerId": 1, "matchPeriod": "1H", "eventSec": 120},
+        {"playerId": 1, "matchPeriod": "2H", "eventSec": 2900},   # 93.3'
+        {"playerId": 2, "matchPeriod": "1H", "eventSec": 200},
+        {"playerId": 2, "matchPeriod": "2H", "eventSec": 600},    # off around 55'
+        {"playerId": 3, "matchPeriod": "2H", "eventSec": 1500},   # on around 70'
+        {"playerId": 3, "matchPeriod": "2H", "eventSec": 2800},
+    ]
+    m = estimate_minutes(ev)
+    end = 45 + 2900 / 60
+    assert m[1] == end
+    assert m[2] == 55.0
+    assert m[3] == end - (45 + 25)
+
+
+def test_convert_header_flag():
+    ev = convert(MATCH)
+    shot = ev["type"] == "shot"
+    assert ev["header"][shot][0] == 0.0

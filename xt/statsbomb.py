@@ -38,6 +38,8 @@ SB_LENGTH, SB_WIDTH = 120.0, 80.0
 # Restarts that aren't open play. Singh's model is built on open play only.
 SET_PIECE_PASS_TYPES = {"Corner", "Free Kick", "Goal Kick", "Kick Off", "Throw-in"}
 SET_PIECE_SHOT_TYPES = {"Penalty", "Free Kick", "Corner", "Kick Off"}
+COLUMNS = ("type", "x", "y", "end_x", "end_y", "success", "goal", "player", "team",
+           "match_id", "header", "provider_xg")
 
 
 # Ready-made groups of (competition_id, season_id). Only complete tournaments
@@ -102,8 +104,9 @@ def convert(
 ) -> dict[str, np.ndarray]:
     """Turn raw StatsBomb events into xT model columns.
 
-    Besides the model columns, ``player``, ``team`` and ``match_id`` are
-    kept so ratings can be grouped; ``fit`` ignores them.
+    Besides the model columns this keeps ``player``, ``team``, ``match_id``,
+    ``minutes_played`` (that player's minutes in the match), ``header`` and
+    ``provider_xg`` (StatsBomb's own xG, for checking ours). ``fit`` ignores them.
 
     Keeps passes and carries (as ``move``) and shots. Coordinates are
     rescaled from StatsBomb's 120 x 80 to ``pitch_length x pitch_width``.
@@ -111,11 +114,13 @@ def convert(
     free-kick/corner shots are dropped.
     """
     sx, sy = pitch_length / SB_LENGTH, pitch_width / SB_WIDTH
-    cols = {k: [] for k in ("type", "x", "y", "end_x", "end_y", "success", "goal",
-                            "player", "team", "match_id")}
+    events = list(events)
+    cols = {k: [] for k in COLUMNS}
     ev_meta = {}
 
-    def add(kind, loc, end, success, goal):
+    def add(kind, loc, end, success, goal, header=np.nan, provider_xg=np.nan):
+        cols["header"].append(header)
+        cols["provider_xg"].append(provider_xg)
         cols["player"].append(ev_meta.get("player"))
         cols["team"].append(ev_meta.get("team"))
         cols["match_id"].append(ev_meta.get("match_id"))
@@ -151,12 +156,39 @@ def convert(
             if open_play_only and s.get("type", {}).get("name") in SET_PIECE_SHOT_TYPES:
                 continue
             scored = s.get("outcome", {}).get("name") == "Goal"
-            add("shot", loc, None, np.nan, float(scored))
+            head = float(s.get("body_part", {}).get("name") == "Head")
+            add("shot", loc, None, np.nan, float(scored), head,
+                float(s.get("statsbomb_xg", np.nan)))
+
+    mins = player_minutes(events)
+    cols["minutes_played"] = [mins.get(p, np.nan) for p in cols["player"]]
 
     return {
         k: np.asarray(v, dtype=object if k in ("type", "player", "team") else float)
         for k, v in cols.items()
     }
+
+
+def player_minutes(events: list[dict]) -> dict[str, float]:
+    """Minutes each player was on the pitch, from the line-ups, substitutions
+    and red cards. StatsBomb's ``minute`` runs on across periods."""
+    clock = lambda e: e.get("minute", 0) + e.get("second", 0) / 60
+    end = max((clock(e) for e in events), default=0.0)
+    on, off = {}, {}
+    for e in events:
+        name = e.get("type", {}).get("name")
+        if name == "Starting XI":
+            for p in e.get("tactics", {}).get("lineup", []):
+                on[p["player"]["name"]] = 0.0
+        elif name == "Substitution":
+            off[e["player"]["name"]] = clock(e)
+            on[e["substitution"]["replacement"]["name"]] = clock(e)
+        else:
+            card = ((e.get("foul_committed") or {}).get("card") or
+                    (e.get("bad_behaviour") or {}).get("card") or {}).get("name")
+            if card in ("Red Card", "Second Yellow") and "player" in e:
+                off[e["player"]["name"]] = clock(e)
+    return {p: max(0.0, off.get(p, end) - t0) for p, t0 in on.items()}
 
 
 def load_competition(

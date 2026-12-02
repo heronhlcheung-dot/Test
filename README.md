@@ -101,13 +101,43 @@ successful. Wyscout records **no carries**, only "accelerations" (runs with the 
 fewer recorded steps per possession, midfield zones come out about 1.5× higher than in a StatsBomb fit, so compare
 grids within one provider.
 
+## Expected goals (xG)
+
+`xt/xg.py` is a small logistic-regression xG model (goal-mouth angle, distance, log distance, header). Feed it
+into xT so each zone's scoring chance comes from shot quality instead of raw goal counts:
+
+```python
+from xt import ExpectedGoals, ExpectedThreat
+events["xg"] = ExpectedGoals().fit(events).predict_events(events)
+model = ExpectedThreat().fit(events, goal_column="xg")
+```
+
+On World Cup 2022 it agrees with StatsBomb's own xG at r = 0.83. Its log loss is 0.289, against 0.270 for
+StatsBomb's model (which also uses defender positions) and 0.343 for a flat average.
+
+## Minutes, per 90 and net xT
+
+Both converters add `minutes_played` (that player's minutes in the match):
+- **StatsBomb:** from line-ups, substitutions and red cards.
+- **Wyscout:** the public files have no line-ups, so minutes are estimated from first and last touch. A first touch
+  within 15 minutes counts as starting; a last touch within the final 10 counts as finishing.
+
+`model.rate(events, penalise_failures=True)` gives **net xT**, which charges a player the threat they held when they
+lost the ball.
+
 ## Interactive explorer
 
-`web/index.html` shows the xT grid on a pitch. Pick a zone to see where moves from it go, pick a second to price
-a move, switch between datasets and layers, and see which players added the most xT. Rebuild its data with:
+`web/index.html` shows the xT grid on a pitch:
+- **Pitch:** pick zones to price a move, switch layers (threat, shot chance, xG per shot, move chance), or compare
+  any two datasets as a difference map.
+- **Players:** rank by xT added, per 90, net per 90 or goals minus xG, and open a player's own map of where they
+  add threat, their biggest moves and their shots.
+- **Teams:** xT and xG created and conceded per match.
+
+Rebuild its data (`web/data/index.json` plus one file per dataset) with:
 
 ```bash
-python -m examples.export_web_data --cache-dir statsbomb_cache --wyscout-cache-dir wyscout_cache --out web/xt_data.json
+python -m examples.export_web_data --cache-dir statsbomb_cache --wyscout-cache-dir wyscout_cache --out-dir web/data
 cd web && python -m http.server   # then open http://localhost:8000
 ```
 
