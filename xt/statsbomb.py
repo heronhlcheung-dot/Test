@@ -98,8 +98,12 @@ def convert(
     open_play_only: bool = True,
     pitch_length: float = 105.0,
     pitch_width: float = 68.0,
+    match_id: int | None = None,
 ) -> dict[str, np.ndarray]:
     """Turn raw StatsBomb events into xT model columns.
+
+    Besides the model columns, ``player``, ``team`` and ``match_id`` are
+    kept so ratings can be grouped; ``fit`` ignores them.
 
     Keeps passes and carries (as ``move``) and shots. Coordinates are
     rescaled from StatsBomb's 120 x 80 to ``pitch_length x pitch_width``.
@@ -107,9 +111,14 @@ def convert(
     free-kick/corner shots are dropped.
     """
     sx, sy = pitch_length / SB_LENGTH, pitch_width / SB_WIDTH
-    cols = {k: [] for k in ("type", "x", "y", "end_x", "end_y", "success", "goal")}
+    cols = {k: [] for k in ("type", "x", "y", "end_x", "end_y", "success", "goal",
+                            "player", "team", "match_id")}
+    ev_meta = {}
 
     def add(kind, loc, end, success, goal):
+        cols["player"].append(ev_meta.get("player"))
+        cols["team"].append(ev_meta.get("team"))
+        cols["match_id"].append(ev_meta.get("match_id"))
         cols["type"].append(kind)
         cols["x"].append(loc[0] * sx)
         cols["y"].append(loc[1] * sy)
@@ -119,6 +128,9 @@ def convert(
         cols["goal"].append(goal)
 
     for ev in events:
+        ev_meta["player"] = ev.get("player", {}).get("name")
+        ev_meta["team"] = ev.get("team", {}).get("name")
+        ev_meta["match_id"] = match_id
         name = ev.get("type", {}).get("name")
         loc = ev.get("location")
         if not loc:
@@ -142,7 +154,7 @@ def convert(
             add("shot", loc, None, np.nan, float(scored))
 
     return {
-        k: np.asarray(v, dtype=object if k == "type" else float)
+        k: np.asarray(v, dtype=object if k in ("type", "player", "team") else float)
         for k, v in cols.items()
     }
 
@@ -161,7 +173,7 @@ def load_competition(
     for i, mid in enumerate(ids, 1):
         if verbose:
             print(f"\r  match {i}/{len(ids)}", end="", flush=True)
-        parts.append(convert(load_match_events(mid, cache_dir), open_play_only))
+        parts.append(convert(load_match_events(mid, cache_dir), open_play_only, match_id=mid))
     if verbose:
         print()
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}

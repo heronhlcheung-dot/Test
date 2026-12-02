@@ -83,6 +83,16 @@ What the converter does:
 - **Open play only** by default: corners, free kicks, throw-ins, goal kicks, kick-offs and penalties are left
   out. Pass `open_play_only=False` (or `--include-set-pieces`) to keep them.
 
+## Interactive explorer
+
+`web/index.html` shows the xT grid on a pitch. Pick a zone to see where moves from it go, pick a second to price
+a move, switch between datasets and layers, and see which players added the most xT. Rebuild its data with:
+
+```bash
+python -m examples.export_web_data --cache-dir statsbomb_cache --out web/xt_data.json
+cd web && python -m http.server   # then open http://localhost:8000
+```
+
 ## Demo and tests
 
 ```bash

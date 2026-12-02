@@ -48,3 +48,10 @@ def test_parse_pair_and_presets():
     with pytest.raises(argparse.ArgumentTypeError):
         _parse_pair("55")
     assert all(len(p) == 2 for pairs in PRESETS.values() for p in pairs)
+
+
+def test_convert_keeps_player_and_team():
+    ev = [{"type": {"name": "Carry"}, "location": [10, 10], "carry": {"end_location": [20, 10]},
+           "player": {"name": "A"}, "team": {"name": "T"}}]
+    out = convert(ev, match_id=7)
+    assert out["player"][0] == "A" and out["team"][0] == "T" and out["match_id"][0] == 7
