@@ -48,13 +48,27 @@ Flip coordinates so every team attacks toward `x = pitch_length`.
 ```bash
 python -m xt.statsbomb                                   # list competition/season ids
 python -m xt.statsbomb --competition 43 --season 106     # fit on World Cup 2022
+python -m xt.statsbomb --preset intl-men --add 72:107     # combine tournaments
 ```
+
+Any `COMPETITION:SEASON` from the listing can be added with `--add`. Ready-made groups (`--preset`, repeatable):
+
+| preset | contents |
+|---|---|
+| `intl-men` | World Cup 2018, 2022 · Euro 2020, 2024 · Copa América 2024 · AFCON 2023 |
+| `intl-women` | Women's World Cup 2019, 2023 · Women's Euro 2022, 2025 |
+| `big5-2015` | 2015/16 Premier League, La Liga, Bundesliga, Serie A, Ligue 1 (full seasons) |
+
+Some open-data seasons only cover one club's matches (La Liga 2004–2021 is Barcelona games, Premier League
+2003/04 is Arsenal's, and most pre-2000 entries are a handful of finals). Mixing these in skews the grid toward
+that team, so the presets leave them out.
 
 ```python
 from xt import ExpectedThreat
 from xt.statsbomb import load_competition, load_match_events, convert
 
 events = load_competition(43, 106, cache_dir="statsbomb_cache")   # whole season
+# or: load_competitions([(43, 106), (55, 282)], cache_dir="statsbomb_cache")
 model = ExpectedThreat().fit(events)
 
 match = convert(load_match_events(3869685))                      # rate one match's moves

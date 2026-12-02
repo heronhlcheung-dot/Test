@@ -37,3 +37,14 @@ def test_convert_with_set_pieces():
     ev = convert(EVENTS, open_play_only=False)
     assert (ev["type"] == "move").sum() == 4
     assert (ev["type"] == "shot").sum() == 3
+
+
+def test_parse_pair_and_presets():
+    import argparse
+    import pytest
+    from xt.statsbomb import PRESETS, _parse_pair
+
+    assert _parse_pair("55:282") == (55, 282)
+    with pytest.raises(argparse.ArgumentTypeError):
+        _parse_pair("55")
+    assert all(len(p) == 2 for pairs in PRESETS.values() for p in pairs)

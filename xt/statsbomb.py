@@ -16,6 +16,10 @@ StatsBomb details that matter here:
 Usage from the command line (World Cup 2022 = competition 43, season 106):
 
     python -m xt.statsbomb --competition 43 --season 106 --out xt_wc2022.json
+
+Combine tournaments with ``--add COMP:SEASON`` or a ``--preset``:
+
+    python -m xt.statsbomb --preset intl-men --add 72:107
 """
 
 from __future__ import annotations
@@ -34,6 +38,26 @@ SB_LENGTH, SB_WIDTH = 120.0, 80.0
 # Restarts that aren't open play. Singh's model is built on open play only.
 SET_PIECE_PASS_TYPES = {"Corner", "Free Kick", "Goal Kick", "Kick Off", "Throw-in"}
 SET_PIECE_SHOT_TYPES = {"Penalty", "Free Kick", "Corner", "Kick Off"}
+
+
+# Ready-made groups of (competition_id, season_id). Only complete tournaments
+# and seasons are included: several open-data seasons cover one club only
+# (e.g. La Liga 2004-2021 is Barcelona matches), which would bias the grid.
+PRESETS: dict[str, list[tuple[int, int]]] = {
+    "intl-men": [
+        (43, 3), (43, 106),        # World Cup 2018, 2022
+        (55, 43), (55, 282),       # Euro 2020, 2024
+        (223, 282),                # Copa America 2024
+        (1267, 107),               # Africa Cup of Nations 2023
+    ],
+    "intl-women": [
+        (72, 30), (72, 107),       # Women's World Cup 2019, 2023
+        (53, 106), (53, 315),      # Women's Euro 2022, 2025
+    ],
+    "big5-2015": [
+        (2, 27), (11, 27), (9, 27), (12, 27), (7, 27),  # 2015/16 top-five leagues
+    ],
+}
 
 
 # --------------------------------------------------------------- loading
@@ -143,27 +167,66 @@ def load_competition(
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
 
+def load_competitions(
+    pairs: Iterable[tuple[int, int]],
+    cache_dir: str | None = None,
+    open_play_only: bool = True,
+    max_matches: int | None = None,
+    verbose: bool = False,
+) -> dict[str, np.ndarray]:
+    """Load and combine several (competition_id, season_id) pairs."""
+    parts = []
+    for comp, season in pairs:
+        if verbose:
+            print(f"competition {comp}, season {season}")
+        parts.append(load_competition(comp, season, cache_dir, open_play_only,
+                                      max_matches, verbose))
+    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+
+
+def _parse_pair(text: str) -> tuple[int, int]:
+    comp, _, season = text.partition(":")
+    try:
+        return int(comp), int(season)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected COMPETITION:SEASON, got {text!r}")
+
+
 # ------------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> None:
     from .model import ExpectedThreat
 
     ap = argparse.ArgumentParser(description="Fit xT on StatsBomb open data.")
-    ap.add_argument("--competition", type=int, help="competition_id (omit to list them)")
+    ap.add_argument("--competition", type=int, help="competition_id (omit everything to list them)")
     ap.add_argument("--season", type=int, help="season_id")
+    ap.add_argument("--add", type=_parse_pair, action="append", default=[], metavar="COMP:SEASON",
+                    help="extra competition:season to include (repeatable), e.g. --add 55:282")
+    ap.add_argument("--preset", action="append", default=[], choices=sorted(PRESETS),
+                    help="ready-made group of tournaments (repeatable)")
     ap.add_argument("--cache-dir", default="statsbomb_cache", help="where to keep downloaded JSON")
     ap.add_argument("--max-matches", type=int, default=None)
     ap.add_argument("--include-set-pieces", action="store_true")
     ap.add_argument("--out", default="xt_grid.json")
     args = ap.parse_args(argv)
 
-    if args.competition is None or args.season is None:
+    pairs = list(args.add)
+    for name in args.preset:
+        pairs += PRESETS[name]
+    if args.competition is not None and args.season is not None:
+        pairs.insert(0, (args.competition, args.season))
+    elif args.competition is not None or args.season is not None:
+        ap.error("--competition and --season must be given together")
+    pairs = list(dict.fromkeys(pairs))
+
+    if not pairs:
         for c in competitions(args.cache_dir):
             print(f"{c['competition_id']:>4} {c['season_id']:>4}  "
                   f"{c['competition_name']} {c['season_name']}")
+        print("\npresets: " + ", ".join(sorted(PRESETS)))
         return
 
-    events = load_competition(
-        args.competition, args.season, args.cache_dir,
+    events = load_competitions(
+        pairs, args.cache_dir,
         open_play_only=not args.include_set_pieces,
         max_matches=args.max_matches, verbose=True,
     )
