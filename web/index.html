@@ -26,7 +26,9 @@ h2{font-size:clamp(24px,3vw,30px);margin-bottom:6px}
 .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px}
 .fig-n{font-size:clamp(24px,3vw,34px);white-space:nowrap;font-variant-numeric:tabular-nums}
 .fig-l{font-size:14px}
-.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.tabs{display:flex;flex-direction:column;gap:10px;margin-top:22px}
+.tg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tl{font:600 14px Inter,sans-serif;width:5.5em}
 .tabs button{font:500 15px Inter,sans-serif;padding:10px 16px;min-height:44px;border-radius:999px;border:1.5px solid currentColor;background:transparent;color:inherit;cursor:pointer}
 .tabs button[aria-pressed=true]{background:var(--skyink);color:var(--sky)}
 .tabs button:focus-visible,.seg button:focus-visible,#pitch:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
@@ -70,14 +72,14 @@ footer a{color:inherit}
 #load{font-size:15px;color:var(--muted)}
 @media(max-width:980px){.board,.players{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:980px) and (min-width:601px){.figs{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:600px){.row{grid-template-columns:1.8em minmax(0,1fr) 4.2em 2.6em;gap:8px}.row .barc{display:none}.ramp{width:120px}.big{font-size:38px}}
+@media(max-width:600px){.tg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-4px;padding:2px 4px}.tg button{white-space:nowrap;flex:none}.tl{flex:none;width:auto;margin-right:4px}.row{grid-template-columns:1.8em minmax(0,1fr) 4.2em 2.6em;gap:8px}.row .barc{display:none}.ramp{width:120px}.big{font-size:38px}}
 </style>
 
 <section class="band top"><div class="wrap">
   <div class="head">
     <div>
       <h1 id="title">Expected threat on the pitch</h1>
-      <p class="lede" id="finding">How likely a team is to score from each part of the pitch within its next few actions, from StatsBomb open data.</p>
+      <p class="lede" id="finding">How likely a team is to score from each part of the pitch within its next few actions, from StatsBomb and Wyscout open data.</p>
     </div>
     <div class="figs" id="figs"></div>
   </div>
@@ -99,7 +101,7 @@ footer a{color:inherit}
 <section class="band" style="padding-top:0"><div class="wrap players">
   <div>
     <h2 id="ptitle">Who added the most threat</h2>
-    <p class="hint" style="margin:0">xT added by completed open-play passes and carries: value of where the ball ended minus where it started.</p>
+    <p class="hint" id="phint" style="margin:0"></p>
     <div class="tools">
       <div class="seg" id="sort" role="group" aria-label="Sort"><button data-k="xt" aria-pressed="true">Total</button><button data-k="per_match" aria-pressed="false">Per match</button></div>
       <input id="q" type="search" placeholder="Filter player or team" aria-label="Filter player or team">
@@ -112,10 +114,11 @@ footer a{color:inherit}
     <div class="eq">xT(z) = s(z)·g(z) + m(z)·Σ T(z→z′)·xT(z′)</div>
     <p style="margin-top:12px">A zone is worth its chance of a goal now plus the value of wherever the ball usually goes next. Lost balls are worth nothing. Solving this for every zone at once gives the map.</p>
     <p>Open play only: corners, free kicks, throw-ins, goal kicks and penalties are left out.</p>
+    <p>StatsBomb and Wyscout record play differently. Wyscout logs no carries, only runs with the ball, so its possessions have fewer steps and midfield zones come out about 1.5× higher. Compare datasets from the same provider.</p>
   </div>
 </div></section>
 
-<footer class="band"><div class="wrap">Data: <a href="https://github.com/statsbomb/open-data">StatsBomb open data</a>. Player names as StatsBomb records them. Model after Karun Singh’s Expected Threat (2018).</div></footer>
+<footer class="band"><div class="wrap">Data: <a href="https://github.com/statsbomb/open-data">StatsBomb open data</a>. Wyscout public dataset: Pappalardo et al., <i>Scientific Data</i> 6, 236 (2019), CC BY 4.0. Player names as each provider records them. Model after Karun Singh’s Expected Threat (2018).</div></footer>
 
 <div id="probe" style="position:absolute;width:0;height:0;overflow:hidden"></div>
 
@@ -251,11 +254,12 @@ function header() {
   const xt = ds.xt, best = Math.max(...xt.flat());
   const half = xt.map(r => r[7]).concat(xt.map(r => r[8])), mid = half.reduce((a, b) => a + b) / half.length;
   $('#title').textContent = `A ball in front of goal is worth ${Math.round(best / mid)}× one at halfway`;
-  $('#finding').textContent = `${ds.label}: the best zone carries ${best.toFixed(2)} xT, a ${Math.round(best*100)}% chance the possession ends in a goal. On the halfway line it is ${(mid*100).toFixed(1)}%.`;
+  $('#finding').textContent = `${ds.label} (${ds.source}): the best zone carries ${best.toFixed(2)} xT, a ${Math.round(best*100)}% chance the possession ends in a goal. On the halfway line it is ${(mid*100).toFixed(1)}%.`;
   $('#figs').innerHTML = [[ds.matches,'matches'],[ds.events,'passes, carries, shots'],[ds.shots,'open-play shots'],[ds.goals,'goals']]
     .map(([n,l]) => `<div><div class="fig-n">${n.toLocaleString('en-GB')}</div><div class="fig-l">${l}</div></div>`).join('');
+  $('#phint').textContent = `xT added by completed open-play passes and ${ds.source === 'Wyscout' ? 'runs with the ball' : 'carries'}: value of where the ball ended minus where it started.`;
   $('#tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === ds.key));
-  $('#ptitle').textContent = `Who added the most threat · ${ds.label}`;
+  $('#ptitle').textContent = `Who added the most threat · ${ds.label}, ${ds.source}`;
 }
 
 function players() {
@@ -294,7 +298,8 @@ readStops();
     for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); got += value.length;
       $('#load').textContent = `Loading match data… ${Math.round(got / 1024)} KB`; }
     data = JSON.parse(new TextDecoder().decode(await new Blob(chunks).arrayBuffer()));
-    $('#tabs').innerHTML = data.datasets.map(d => `<button data-k="${esc(d.key)}">${esc(d.label)}</button>`).join('');
+    const groups = [...new Set(data.datasets.map(d => d.source))];
+    $('#tabs').innerHTML = groups.map(g => `<div class="tg"><span class="tl">${esc(g)}</span>${data.datasets.filter(d => d.source === g).map(d => `<button data-k="${esc(d.key)}">${esc(d.label)}</button>`).join('')}</div>`).join('');
     setDs('wc2022');
   } catch (err) {
     $('#load').textContent = 'The match data could not be loaded. Reload the page to try again.';

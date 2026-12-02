@@ -1,6 +1,7 @@
-"""Fit xT on several StatsBomb groups and export data for the web explorer.
+"""Fit xT on StatsBomb and Wyscout groups and export data for the web explorer.
 
-    python -m examples.export_web_data --cache-dir statsbomb_cache --out web/xt_data.json
+    python -m examples.export_web_data --cache-dir statsbomb_cache \\
+        --wyscout-cache-dir wyscout_cache --out web/xt_data.json
 
 Writes one JSON object with, per dataset: the xT grid, the shot / move /
 goal probabilities, where successful moves from each zone go (sparse), and
@@ -16,14 +17,24 @@ from collections import defaultdict
 import numpy as np
 
 from xt import ExpectedThreat
-from xt.statsbomb import PRESETS, load_competitions
+from xt import statsbomb, wyscout
 
+SB, WY = "StatsBomb", "Wyscout"
+# key, label, source, loader args, min matches for the player table
 DATASETS = [
-    ("wc2022", "World Cup 2022", [(43, 106)], 3),
-    ("intl-men", "Men's internationals", PRESETS["intl-men"], 4),
-    ("intl-women", "Women's internationals", PRESETS["intl-women"], 4),
-    ("big5-2015", "Top-five leagues 2015/16", PRESETS["big5-2015"], 10),
+    ("wc2022", "World Cup 2022", SB, [(43, 106)], 3),
+    ("intl-men", "Men's internationals", SB, statsbomb.PRESETS["intl-men"], 4),
+    ("intl-women", "Women's internationals", SB, statsbomb.PRESETS["intl-women"], 4),
+    ("big5-2015", "Top-five leagues 2015/16", SB, statsbomb.PRESETS["big5-2015"], 10),
+    ("wy-intl", "World Cup 2018 + Euro 2016", WY, wyscout.PRESETS["intl"], 3),
+    ("wy-big5-2017", "Top-five leagues 2017/18", WY, wyscout.PRESETS["big5-2017"], 10),
 ]
+
+
+def load(source, args, cache_dir, wy_cache_dir):
+    if source == SB:
+        return statsbomb.load_competitions(args, cache_dir)
+    return wyscout.load_competitions(args, wy_cache_dir)
 
 
 def _r(a, d=4):
@@ -54,12 +65,12 @@ def players_table(events, gained, min_matches, top=40):
     return rows[:top]
 
 
-def export(cache_dir: str) -> dict:
+def export(cache_dir: str, wy_cache_dir: str) -> dict:
     out = {"grid": {"l": 16, "w": 12, "pitch_length": 105, "pitch_width": 68},
            "datasets": []}
-    for key, label, pairs, min_matches in DATASETS:
-        print(f"{label}...")
-        ev = load_competitions(pairs, cache_dir)
+    for key, label, source, args, min_matches in DATASETS:
+        print(f"{source}: {label}...")
+        ev = load(source, args, cache_dir, wy_cache_dir)
         model = ExpectedThreat().fit(ev)
         gained = model.rate(ev)
         T = model.transition
@@ -71,6 +82,7 @@ def export(cache_dir: str) -> dict:
         out["datasets"].append({
             "key": key,
             "label": label,
+            "source": source,
             "matches": int(len(set(ev["match_id"].tolist()))),
             "events": int(len(ev["type"])),
             "shots": int(is_shot.sum()),
@@ -88,9 +100,10 @@ def export(cache_dir: str) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache-dir", default="statsbomb_cache")
+    ap.add_argument("--wyscout-cache-dir", default="wyscout_cache")
     ap.add_argument("--out", default="web/xt_data.json")
     args = ap.parse_args()
-    data = export(args.cache_dir)
+    data = export(args.cache_dir, args.wyscout_cache_dir)
     with open(args.out, "w") as fh:
         json.dump(data, fh, separators=(",", ":"))
     print(f"wrote {args.out}")

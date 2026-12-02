@@ -83,13 +83,31 @@ What the converter does:
 - **Open play only** by default: corners, free kicks, throw-ins, goal kicks, kick-offs and penalties are left
   out. Pass `open_play_only=False` (or `--include-set-pieces`) to keep them.
 
+## Wyscout public dataset
+
+`xt/wyscout.py` reads the [Wyscout public dataset](https://doi.org/10.6084/m9.figshare.c.4415000)
+(Pappalardo et al., *Scientific Data* 6, 236, 2019, CC BY 4.0): 1,941 matches from the 2017/18 top-five leagues,
+World Cup 2018 and Euro 2016. It downloads match by match from a
+[GitHub mirror](https://github.com/koenvo/wyscout-soccer-match-event-dataset) and caches the converted events
+(about 15 MB for all of it).
+
+```bash
+python -m xt.wyscout                                      # list competitions and presets
+python -m xt.wyscout --preset big5-2017 --preset intl     # fit on everything
+```
+
+Wyscout coordinates run 0–100 and already face the attacking direction. Passes tagged accurate (1801) count as
+successful. Wyscout records **no carries**, only "accelerations" (runs with the ball), which count as moves. With
+fewer recorded steps per possession, midfield zones come out about 1.5× higher than in a StatsBomb fit, so compare
+grids within one provider.
+
 ## Interactive explorer
 
 `web/index.html` shows the xT grid on a pitch. Pick a zone to see where moves from it go, pick a second to price
 a move, switch between datasets and layers, and see which players added the most xT. Rebuild its data with:
 
 ```bash
-python -m examples.export_web_data --cache-dir statsbomb_cache --out web/xt_data.json
+python -m examples.export_web_data --cache-dir statsbomb_cache --wyscout-cache-dir wyscout_cache --out web/xt_data.json
 cd web && python -m http.server   # then open http://localhost:8000
 ```
 

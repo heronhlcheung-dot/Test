@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 xt_grid.json
 statsbomb_cache/
+wyscout_cache/
