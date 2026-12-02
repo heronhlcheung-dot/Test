@@ -40,6 +40,35 @@ model.save("xt_grid.json"); ExpectedThreat.load("xt_grid.json")
 Convert real data (StatsBomb, Wyscout, Opta) into this shape first. Passes, carries and dribbles count as `move`.
 Flip coordinates so every team attacks toward `x = pitch_length`.
 
+## StatsBomb open data
+
+`xt/statsbomb.py` downloads [StatsBomb open data](https://github.com/statsbomb/open-data) and converts it
+(credit StatsBomb if you publish results made from it):
+
+```bash
+python -m xt.statsbomb                                   # list competition/season ids
+python -m xt.statsbomb --competition 43 --season 106     # fit on World Cup 2022
+```
+
+```python
+from xt import ExpectedThreat
+from xt.statsbomb import load_competition, load_match_events, convert
+
+events = load_competition(43, 106, cache_dir="statsbomb_cache")   # whole season
+model = ExpectedThreat().fit(events)
+
+match = convert(load_match_events(3869685))                      # rate one match's moves
+match["xt_added"] = model.rate(match)
+```
+
+What the converter does:
+- **Passes and carries** become `move`, and **shots** become `shot`. A pass counts as successful when StatsBomb
+  gives it no `outcome`. Carries always count as successful.
+- **Coordinates** are rescaled from StatsBomb's 120×80 pitch to 105×68. StatsBomb already records every event
+  with the acting team attacking left to right, so nothing needs flipping.
+- **Open play only** by default: corners, free kicks, throw-ins, goal kicks, kick-offs and penalties are left
+  out. Pass `open_play_only=False` (or `--include-set-pieces`) to keep them.
+
 ## Demo and tests
 
 ```bash
